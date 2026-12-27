@@ -3,18 +3,6 @@ export function randomInt(min, max) {
 }
 
 export function randomChoice(items) {
+  if (items.length === 1) return items[0];
   return items[randomInt(0, items.length - 1)];
-}
-
-export function shuffle(items) {
-  const out = [...items];
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = randomInt(0, i);
-    [out[i], out[j]] = [out[j], out[i]];
-  }
-  return out;
-}
-
-export function randomIntInRange(range) {
-  return randomInt(range.min, range.max);
 }

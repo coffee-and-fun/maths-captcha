@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "module": "Node16",
+    "strict": true,
+    "noEmit": true,
+    "types": []
+  },
+  "include": ["types.ts"]
+}

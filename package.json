@@ -1,6 +1,5 @@
 {
   "name": "@coffeeandfun/maths-captcha",
-
   "version": "3.1.6",
   "description": "Maths-Captcha is a simple Node.js module that generates random math questions to verify human interaction. It creates math problems like addition, subtraction, multiplication, division, powers, percentages, sequences, and algebra, and checks if the user's answer is correct. Ideal for adding a quick and fun CAPTCHA alternative to your forms or apps.",
   "main": "index.js",
@@ -24,11 +23,15 @@
     "node": ">=16"
   },
   "scripts": {
-    "format": "npx prettier . --write",
-    "test": "NODE_OPTIONS=--experimental-vm-modules NODE_NO_WARNINGS=1 jest",
-    "v1": "NODE_OPTIONS=--experimental-vm-modules NODE_NO_WARNINGS=1 jest v1.test.js",
-    "v2": "NODE_OPTIONS=--experimental-vm-modules NODE_NO_WARNINGS=1 jest v2.test.js",
-    "v3": "NODE_OPTIONS=--experimental-vm-modules NODE_NO_WARNINGS=1 jest v3.test.js"
+    "format": "prettier --write index.js index.d.ts src __tests__ test README.md package.json",
+    "format:check": "prettier --check index.js index.d.ts src __tests__ test README.md package.json",
+    "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js",
+    "test:coverage": "npm test -- --coverage --runInBand",
+    "test:types": "tsc -p test/tsconfig.json",
+    "check": "npm run format:check && npm run test:types && npm run test:coverage",
+    "v1": "npm test -- v1.test.js",
+    "v2": "npm test -- v2.test.js",
+    "v3": "npm test -- v3.test.js"
   },
   "keywords": [
     "maths",
@@ -72,6 +75,22 @@
   "author": "Coffee & Fun LLC",
   "license": "MIT",
   "devDependencies": {
-    "jest": "^29.7.0"
+    "jest": "^29.7.0",
+    "prettier": "3.8.1",
+    "typescript": "5.9.3"
+  },
+  "jest": {
+    "collectCoverageFrom": [
+      "index.js",
+      "src/**/*.js"
+    ],
+    "coverageThreshold": {
+      "global": {
+        "branches": 90,
+        "functions": 95,
+        "lines": 95,
+        "statements": 95
+      }
+    }
   }
 }

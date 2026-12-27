@@ -1,83 +1,91 @@
 export function isValidNumericString(value) {
-  if (typeof value !== 'string') return false;
-  const trimmed = value.trim();
-  if (trimmed === '') return false;
-  if (!/^-?\d+(\.\d+)?$/.test(trimmed)) return false;
-  return !Number.isNaN(Number(trimmed));
+  return typeof value === 'string' && /^-?\d+(\.\d+)?$/.test(value);
 }
 
-export function getDecimalPlaces(numericString) {
-  const parts = numericString.split('.');
-  return parts.length > 1 ? parts[1].length : 0;
+export function getDecimalPlaces(value) {
+  const point = value.indexOf('.');
+  return point === -1 ? 0 : value.length - point - 1;
 }
 
-export function isEffectivelyZero(numericString) {
-  let sawDot = false;
-  for (const char of numericString) {
-    if (char === '-') continue;
-    if (char === '.') {
-      if (sawDot) return false;
-      sawDot = true;
-      continue;
-    }
-    if (char !== '0') return false;
-  }
-  return true;
+// JavaScript prints some numbers in exponent notation. Expand only numeric
+// values so that text submissions still have to use plain decimal digits.
+export function decimalString(value) {
+  const text = String(value);
+  if (typeof value !== 'number' || !text.includes('e')) return text;
+
+  const [coefficient, exponent] = String(Math.abs(value)).split('e');
+  const digits = coefficient.replace('.', '');
+  const places = getDecimalPlaces(coefficient) - Number(exponent);
+  return formatDigits(digits, places, value < 0);
 }
 
-export function numbersEqual(a, b, tolerance = 1e-10) {
-  return Math.abs(a - b) < tolerance;
+// Scale before dividing so a halfway result like 3 / 40 rounds to 0.08.
+// BigInt keeps the remainder exact even at 100 decimal places.
+export function formatDivision(numerator, denominator, places) {
+  const scaled = BigInt(Math.abs(numerator)) * 10n ** BigInt(places);
+  const divisor = BigInt(Math.abs(denominator));
+  const rounded = (scaled + divisor / 2n) / divisor;
+  const negative = numerator * denominator < 0;
+  return formatDigits(String(rounded), places, negative);
 }
 
-export function roundToDecimalPlaces(numericString, decimals) {
-  const isNegative = numericString.startsWith('-');
-  const absoluteString = isNegative ? numericString.slice(1) : numericString;
+// Round decimal digits directly so values like 1.335 round to 1.34 even
+// when the nearest JavaScript number is slightly below the halfway point.
+export function roundToDecimalPlaces(value, places) {
+  const negative = value.startsWith('-');
+  const [whole, fraction = ''] = (negative ? value.slice(1) : value).split('.');
+  let digits = whole + fraction.slice(0, places).padEnd(places, '0');
 
-  let [integerPart, decimalPart = ''] = absoluteString.split('.');
-  decimalPart = decimalPart.padEnd(decimals + 1, '0');
-
-  const roundingDigit = parseInt(decimalPart[decimals] || '0', 10);
-  let keptDecimals = decimalPart.slice(0, decimals);
-
-  if (roundingDigit >= 5) {
-    const carried = addOneToDecimalString(keptDecimals);
-    if (carried.overflow) {
-      integerPart = (BigInt(integerPart) + 1n).toString();
-      keptDecimals = '0'.repeat(decimals);
-    } else {
-      keptDecimals = carried.result;
-    }
+  if (fraction[places] >= '5') {
+    digits = incrementDigits(digits);
   }
 
-  const finalDecimals = keptDecimals.padEnd(decimals, '0');
-  let result = decimals > 0 ? `${integerPart}.${finalDecimals}` : integerPart;
+  return formatDigits(digits, places, negative);
+}
 
-  if (isNegative && !isEffectivelyZero(result)) {
-    result = `-${result}`;
-  }
-  return result;
+function formatDigits(digits, places, negative) {
+  const sign = negative && /[1-9]/.test(digits) ? '-' : '';
+  if (places <= 0) return sign + digits + '0'.repeat(-places);
+  const padded = digits.padStart(places + 1, '0');
+  return sign + padded.slice(0, -places) + '.' + padded.slice(-places);
+}
+
+function incrementDigits(digits) {
+  let index = digits.length - 1;
+  while (digits[index] === '9') index--;
+  if (index < 0) return '1' + '0'.repeat(digits.length);
+  const next = Number(digits[index]) + 1;
+  return digits.slice(0, index) + next + '0'.repeat(digits.length - index - 1);
 }
 
 export function normalizeNumericString(value) {
-  const number = parseFloat(value);
-  if (Number.isInteger(number)) return number.toString();
-  return number.toString().replace(/\.?0+$/, '');
+  const trimmed = value.trim();
+  if (!isValidNumericString(trimmed)) return trimmed;
+
+  const [whole, fraction = ''] = trimmed.split('.');
+  const integer = whole.replace(/^(-?)0+(?=\d)/, '$1');
+  let end = fraction.length;
+  while (fraction[end - 1] === '0') end--;
+  const decimals = fraction.slice(0, end);
+  if (decimals) return `${integer}.${decimals}`;
+  return integer === '-0' ? '0' : integer;
 }
 
-function addOneToDecimalString(decimalString) {
-  if (!decimalString) return { result: '1', overflow: true };
+// Compare normalized decimal strings in the same integer units. The extra
+// digit records a nonzero tail beyond the precision of both bounds. Its
+// magnitude cannot affect the comparison, only whether it is zero.
+function comparisonUnits(value, places) {
+  const [whole, fraction = ''] = value.split('.');
+  const digits = fraction.slice(0, places).padEnd(places, '0');
+  const tail = fraction.length > places ? '1' : '0';
+  return BigInt(whole + digits + tail);
+}
 
-  const digits = decimalString.split('').reverse();
-  let carry = 1;
-
-  for (let i = 0; i < digits.length && carry; i++) {
-    const sum = parseInt(digits[i], 10) + carry;
-    digits[i] = (sum % 10).toString();
-    carry = Math.floor(sum / 10);
-  }
-
-  return {
-    result: digits.reverse().join(''),
-    overflow: carry > 0,
-  };
+export function withinTolerance(input, expected, tolerance) {
+  const limit = decimalString(tolerance);
+  const places = Math.max(getDecimalPlaces(expected), getDecimalPlaces(limit));
+  const difference =
+    comparisonUnits(input, places) - comparisonUnits(expected, places);
+  const threshold = comparisonUnits(limit, places);
+  return difference > -threshold && difference < threshold;
 }

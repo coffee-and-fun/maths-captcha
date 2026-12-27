@@ -1,154 +1,117 @@
 import { getConfig } from './config.js';
+import { hasConsistentAnswer } from './question.js';
 import {
-  isValidNumericString,
+  decimalString,
   getDecimalPlaces,
+  isValidNumericString,
+  normalizeNumericString,
   roundToDecimalPlaces,
-  numbersEqual,
+  withinTolerance,
 } from './formatter.js';
 
+function readInput(value) {
+  if (typeof value === 'number') return decimalString(value);
+  if (typeof value === 'string') return value.trim();
+  return value;
+}
+
 export function validateAnswer(question, userAnswer) {
-  if (userAnswer === null || userAnswer === undefined) return false;
+  const input = readInput(userAnswer);
+  if (!isValidNumericString(input)) return false;
 
-  const expected = question.answer.toString();
-  const userInput = userAnswer.toString().trim();
-
-  if (!isValidNumericString(userInput)) return false;
-
-  const expectedDecimals = getDecimalPlaces(expected);
-
-  if (expectedDecimals === 0) {
-    if (userInput.includes('.')) return false;
-    return userInput === expected;
-  }
-
-  if (userInput.startsWith('-') && userInput.includes('.')) return false;
-
-  const userNumber = parseFloat(userInput);
-  const expectedNumber = parseFloat(expected);
-  if (userNumber === 0 && expectedNumber === 0) return true;
-
-  return roundToDecimalPlaces(userInput, expectedDecimals) === expected;
-}
-
-export function validateAnswerStrict(question, userAnswer) {
-  if (userAnswer === null || userAnswer === undefined) return false;
-
-  const expected = question.answer.toString();
-  const userInput = userAnswer.toString().trim();
-
-  if (!isValidNumericString(userInput)) return false;
-
-  const expectedDecimals = getDecimalPlaces(expected);
-
-  if (expectedDecimals === 0) {
-    return userInput.includes('.') ? false : userInput === expected;
-  }
-
-  if (userInput.startsWith('-') && userInput.includes('.')) return false;
-
-  return roundToDecimalPlaces(userInput, expectedDecimals) === expected;
-}
-
-export function validateAnswerFlexible(question, userAnswer) {
-  if (userAnswer === null || userAnswer === undefined) return false;
-
-  const userInput = userAnswer.toString().trim();
-  if (!isValidNumericString(userInput)) return false;
-
-  const userNumber = parseFloat(userInput);
-  const expectedNumber =
-    question.numericAnswer ?? parseFloat(question.answer);
-
-  if (!Number.isFinite(userNumber) || !Number.isFinite(expectedNumber)) {
+  const expected = decimalString(question.answer);
+  if (
+    !isValidNumericString(expected) ||
+    !hasConsistentAnswer(question, expected)
+  ) {
     return false;
   }
 
-  if (question.operation !== '/') {
-    return numbersEqual(userNumber, expectedNumber, getConfig().TOLERANCE);
+  // A numeric quotient can have more or fewer digits than the formatted
+  // answer. Only an exact numeric match bypasses the text formatting rules.
+  if (
+    question.operation === '/' &&
+    typeof userAnswer === 'number' &&
+    userAnswer === question.numericAnswer
+  ) {
+    return true;
   }
 
-  const precision = getConfig().DIVISION_PRECISION + 2;
-  const factor = Math.pow(10, precision);
-  return numbersEqual(
-    Math.round(userNumber * factor) / factor,
-    Math.round(expectedNumber * factor) / factor,
-    getConfig().TOLERANCE,
-  );
+  const places = getDecimalPlaces(expected);
+  if (places === 0) return input === expected;
+
+  // Only a literal negative decimal zero is disallowed. A nonzero input
+  // on either side of zero may round to the displayed answer.
+  if (/^-0+\.0+$/.test(input)) return false;
+  return roundToDecimalPlaces(input, places) === expected;
+}
+
+export {
+  validateAnswer as validateAnswerStrict,
+  validateAnswer as checkIfSolvedCorrectly,
+};
+
+export function validateAnswerFlexible(question, userAnswer) {
+  return validateAnswerWithFeedback(question, userAnswer).isValid;
 }
 
 export function validateAnswerWithFeedback(question, userAnswer) {
-  if (userAnswer === null || userAnswer === undefined) {
-    return {
-      isValid: false,
-      reason: 'No answer provided',
-      userInput: userAnswer,
-      expected: question.answer,
-    };
-  }
+  const userInput = readInput(userAnswer);
+  const expected = decimalString(question.answer);
+  const invalid = (reason) => ({ isValid: false, reason, userInput, expected });
 
-  const userInput = userAnswer.toString().trim();
-
+  if (userInput == null) return invalid('No answer provided');
   if (!isValidNumericString(userInput)) {
-    return {
-      isValid: false,
-      reason: 'Invalid numeric format',
-      userInput,
-      expected: question.answer,
-    };
+    return invalid('Invalid numeric format');
   }
 
-  const userNumber = parseFloat(userInput);
-  const expectedNumber =
-    question.numericAnswer ?? parseFloat(question.answer);
-
+  const userNumber = Number(userInput);
+  const expectedNumber = question.numericAnswer ?? Number(expected);
   if (!Number.isFinite(userNumber)) {
-    return {
-      isValid: false,
-      reason: 'User input is not a finite number',
-      userInput,
-      expected: question.answer,
-    };
+    return invalid('User input is not a finite number');
+  }
+  if (!Number.isFinite(expectedNumber) || !isValidNumericString(expected)) {
+    return invalid('Expected answer is not a finite number');
   }
 
-  if (!Number.isFinite(expectedNumber)) {
-    return {
-      isValid: false,
-      reason: 'Expected answer is not a finite number',
-      userInput,
-      expected: question.answer,
-    };
+  if (!hasConsistentAnswer(question, expected)) {
+    return invalid('Inconsistent answer and numericAnswer');
   }
 
-  const tolerance = getConfig().TOLERANCE;
-
-  if (question.operation !== '/') {
-    const isValid = numbersEqual(userNumber, expectedNumber, tolerance);
-    return {
-      isValid,
-      reason: isValid ? 'Correct' : 'Incorrect value',
-      userInput,
-      userNumber,
-      expectedNumber,
-      expected: question.answer,
-    };
-  }
-
-  const precision = getConfig().DIVISION_PRECISION + 2;
-  const factor = Math.pow(10, precision);
-  const isValid = numbersEqual(
-    Math.round(userNumber * factor) / factor,
-    Math.round(expectedNumber * factor) / factor,
-    tolerance,
-  );
-
+  const isValid = matchesFlexibleAnswer(userInput, expected, question);
   return {
-    isValid,
-    reason: isValid ? 'Correct' : 'Incorrect value',
     userInput,
     userNumber,
+    expected,
     expectedNumber,
-    expected: question.answer,
+    isValid,
+    reason: isValid ? 'Correct' : 'Incorrect value',
   };
+}
+
+function matchesFlexibleAnswer(userInput, expected, question) {
+  const input = normalizeNumericString(userInput);
+  const displayed = normalizeNumericString(expected);
+  if (input === displayed) return true;
+
+  const division = question.operation === '/';
+  const target =
+    division && question.numericAnswer != null
+      ? decimalString(question.numericAnswer)
+      : displayed;
+  if (input === target) return true;
+
+  const { TOLERANCE } = getConfig();
+  if (TOLERANCE === 0) return false;
+
+  // Tolerance must never erase a digit at the question's stored precision.
+  const places = getDecimalPlaces(expected);
+  if (places > 0) {
+    const rounded = normalizeNumericString(roundToDecimalPlaces(input, places));
+    if (rounded !== displayed) return false;
+    if (division) return true;
+  }
+  return withinTolerance(input, target, TOLERANCE);
 }
 
 export function validateAnswers(pairs) {
@@ -157,8 +120,4 @@ export function validateAnswers(pairs) {
     isValid: validateAnswer(question, answer),
     expectedAnswer: question.answer,
   }));
-}
-
-export function checkIfSolvedCorrectly(question, userAnswer) {
-  return validateAnswer(question, userAnswer);
 }

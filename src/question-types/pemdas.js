@@ -1,67 +1,38 @@
+import { operations } from '../operations.js';
 import { randomInt, randomChoice } from '../random.js';
 
-const SAFE_OPERATIONS = ['+', '-', '*'];
-const COMPUTE = {
-  '+': (a, b) => a + b,
-  '-': (a, b) => a - b,
-  '*': (a, b) => a * b,
-};
+const OPERATORS = ['+', '-', '*'];
 
 export function generatePemdas(config) {
-  const useParentheses = Math.random() < 0.4;
-  const num1 = randomInt(2, 12);
-  const num2 = randomInt(2, 12);
-  const num3 = randomInt(2, 12);
-  const op1 = randomChoice(SAFE_OPERATIONS);
-  const op2 = randomChoice(SAFE_OPERATIONS);
-
-  const { question, answer } = useParentheses
-    ? buildParenthesized(num1, op1, num2, op2, num3)
-    : buildPrecedence(num1, op1, num2, op2, num3);
-
-  if (config.AVOID_NEGATIVE_RESULTS && answer < 0) {
-    return generatePemdas(config);
-  }
+  const a = randomInt(2, 12);
+  const b = randomInt(2, 12);
+  const c = randomInt(2, 12);
+  const first = randomChoice(OPERATORS);
+  const second = randomChoice(OPERATORS);
+  const group = Math.random() < 0.4 ? randomChoice(['left', 'right']) : 'none';
+  const { question, answer } = buildExpression(a, first, b, second, c, group);
+  if (config.AVOID_NEGATIVE_RESULTS && answer < 0) return null;
 
   return {
     question,
-    answer: answer.toString(),
+    answer: String(answer),
     numericAnswer: answer,
     operation: 'expr',
-    operands: [num1, num2, num3],
+    operands: [a, b, c],
     type: 'pemdas',
   };
 }
 
-function buildPrecedence(num1, op1, num2, op2, num3) {
-  const op1IsHigher = op1 === '*';
-  const op2IsHigher = op2 === '*';
+export function buildExpression(a, first, b, second, c, group = 'none') {
+  // Without parentheses, only a higher-precedence second operator goes first.
+  const rightFirst =
+    group === 'right' || (group === 'none' && second === '*' && first !== '*');
+  const left = operations[first];
+  const right = operations[second];
+  const answer = rightFirst ? left(a, right(b, c)) : right(left(a, b), c);
 
-  let answer;
-  if (op1IsHigher && !op2IsHigher) {
-    answer = COMPUTE[op2](COMPUTE[op1](num1, num2), num3);
-  } else if (!op1IsHigher && op2IsHigher) {
-    answer = COMPUTE[op1](num1, COMPUTE[op2](num2, num3));
-  } else {
-    answer = COMPUTE[op2](COMPUTE[op1](num1, num2), num3);
-  }
-
-  return {
-    question: `${num1} ${op1} ${num2} ${op2} ${num3}`,
-    answer,
-  };
-}
-
-function buildParenthesized(num1, op1, num2, op2, num3) {
-  const wrapLeft = Math.random() < 0.5;
-  if (wrapLeft) {
-    return {
-      question: `(${num1} ${op1} ${num2}) ${op2} ${num3}`,
-      answer: COMPUTE[op2](COMPUTE[op1](num1, num2), num3),
-    };
-  }
-  return {
-    question: `${num1} ${op1} (${num2} ${op2} ${num3})`,
-    answer: COMPUTE[op1](num1, COMPUTE[op2](num2, num3)),
-  };
+  let question = `${a} ${first} ${b} ${second} ${c}`;
+  if (group === 'left') question = `(${a} ${first} ${b}) ${second} ${c}`;
+  if (group === 'right') question = `${a} ${first} (${b} ${second} ${c})`;
+  return { question, answer };
 }

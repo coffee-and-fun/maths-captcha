@@ -1,3 +1,5 @@
+import { jest } from '@jest/globals';
+import { buildExpression } from '../src/question-types/pemdas.js';
 import {
   generateRandomMathQuestion,
   generateMultipleQuestions,
@@ -6,7 +8,6 @@ import {
   unregisterQuestionType,
   listQuestionTypes,
   validateAnswer,
-  validateAnswerFlexible,
   validateAnswerWithFeedback,
   setConfig,
   resetConfig,
@@ -14,11 +15,13 @@ import {
 } from '../index.js';
 
 afterEach(() => {
+  jest.restoreAllMocks();
+  unregisterQuestionType('always-42');
   resetConfig();
 });
 
-describe("v3 — Question type registry", () => {
-  test("listQuestionTypes returns all built-in types", () => {
+describe('v3 — Question type registry', () => {
+  test('listQuestionTypes returns all built-in types', () => {
     const types = listQuestionTypes();
     expect(types).toEqual(
       expect.arrayContaining([
@@ -28,18 +31,18 @@ describe("v3 — Question type registry", () => {
         'pemdas',
         'solve-x',
         'sequence',
-      ]),
+      ])
     );
   });
 
-  test("default config still produces only arithmetic questions", () => {
+  test('default config still produces only arithmetic questions', () => {
     for (let i = 0; i < 20; i++) {
       const question = generateRandomMathQuestion();
       expect(question.type).toBe('arithmetic');
     }
   });
 
-  test("registerQuestionType allows custom generators", () => {
+  test('registerQuestionType allows custom generators', () => {
     registerQuestionType('always-42', () => ({
       question: 'What is the answer to life?',
       answer: '42',
@@ -53,178 +56,138 @@ describe("v3 — Question type registry", () => {
     const question = generateRandomMathQuestion();
     expect(question.answer).toBe('42');
     expect(validateAnswer(question, '42')).toBe(true);
-
-    unregisterQuestionType('always-42');
   });
 
-  test("unknown question type throws clearly", () => {
+  test('unknown question type throws clearly', () => {
     setConfig({ QUESTION_TYPES: ['nonexistent'] });
     expect(() => generateRandomMathQuestion()).toThrow(/Unknown question type/);
   });
 
-  test("registerQuestionType validates inputs", () => {
+  test('registerQuestionType validates inputs', () => {
     expect(() => registerQuestionType('', () => ({}))).toThrow();
     expect(() => registerQuestionType('foo', null)).toThrow();
   });
 });
 
-describe("v3 — Power questions", () => {
-  beforeEach(() => setConfig({ QUESTION_TYPES: ['power'] }));
-
-  test("generates squares with correct answers", () => {
-    for (let i = 0; i < 30; i++) {
-      const question = generateRandomMathQuestion();
-      expect(question.type).toBe('power');
-
-      if (question.style === 'square') {
-        const [base] = question.operands;
-        expect(question.numericAnswer).toBe(base * base);
-        expect(question.question).toBe(`${base}^2`);
-      }
+describe('v3 — Built-in question types', () => {
+  // Fix the draw for each example so every style is exercised on every run.
+  test.each([
+    ['power', 0, 'square', '2^2', [2, 2], 4],
+    ['power', 0.5, 'cube', '4^3', [4, 3], 64],
+    ['power', 0.99, 'sqrt', '√225', [225], 15],
+    ['sequence', 0, 'arithmetic', '1, 2, 3, 4, ?', [1, 1], 5],
+    ['sequence', 0.99, 'geometric', '4, 16, 64, 256, ?', [4, 4], 1024],
+    ['percentage', 0.5, undefined, '25% of 100', [25, 100], 25],
+    ['solve-x', 0, undefined, '2x + 1 = 3', [2, 1, 3], 1],
+    ['pemdas', 0, undefined, '(2 + 2) + 2', [2, 2, 2], 6],
+  ])(
+    'generates %s at draw %s (%s)',
+    (type, draw, style, text, operands, result) => {
+      jest.spyOn(Math, 'random').mockReturnValue(draw);
+      const question = generateRandomMathQuestion({ QUESTION_TYPES: [type] });
+      expect(question.type).toBe(type);
+      expect(question.style).toBe(style);
+      expect(question.question).toBe(text);
+      expect(question.operands).toEqual(operands);
+      expect(question.numericAnswer).toBe(result);
+      expect(question.answer).toBe(String(result));
+      expect(validateAnswer(question, question.answer)).toBe(true);
+      expect(validateAnswer(question, String(result + 1))).toBe(false);
     }
-  });
+  );
 
-  test("generates cubes with correct answers", () => {
-    for (let i = 0; i < 30; i++) {
-      const question = generateRandomMathQuestion();
-      if (question.style === 'cube') {
-        const [base] = question.operands;
-        expect(question.numericAnswer).toBe(base ** 3);
-      }
-    }
-  });
-
-  test("generates square roots of perfect squares with integer answers", () => {
-    for (let i = 0; i < 30; i++) {
-      const question = generateRandomMathQuestion();
-      if (question.style === 'sqrt') {
-        const [radicand] = question.operands;
-        expect(question.numericAnswer).toBe(Math.sqrt(radicand));
-        expect(Number.isInteger(question.numericAnswer)).toBe(true);
-      }
-    }
-  });
-
-  test("validates power answers correctly", () => {
-    const question = generateRandomMathQuestion();
-    expect(validateAnswer(question, question.answer)).toBe(true);
-    expect(validateAnswer(question, String(question.numericAnswer + 1))).toBe(false);
-  });
-});
-
-describe("v3 — Percentage questions", () => {
-  beforeEach(() => setConfig({ QUESTION_TYPES: ['percentage'] }));
-
-  test("generates X% of Y with integer results", () => {
-    for (let i = 0; i < 30; i++) {
-      const question = generateRandomMathQuestion();
-      expect(question.type).toBe('percentage');
-      expect(question.question).toMatch(/^\d+% of \d+$/);
+  test('percentages have integer results equal to the stated fraction', () => {
+    const questions = generateMultipleQuestions(30, {
+      QUESTION_TYPES: ['percentage'],
+    });
+    for (const question of questions) {
+      const [percentage, base] = question.operands;
+      expect(question.question).toBe(`${percentage}% of ${base}`);
+      expect(question.numericAnswer).toBe((percentage / 100) * base);
       expect(Number.isInteger(question.numericAnswer)).toBe(true);
     }
   });
 
-  test("answer matches mathematical computation", () => {
-    for (let i = 0; i < 20; i++) {
-      const question = generateRandomMathQuestion();
-      const [percentage, base] = question.operands;
-      expect(question.numericAnswer).toBe((percentage / 100) * base);
-      expect(validateAnswer(question, question.answer)).toBe(true);
-    }
+  test('the answer satisfies a linear equation with subtraction', () => {
+    jest.spyOn(Math, 'random').mockReturnValue(0.9);
+    const question = generateRandomMathQuestion({
+      QUESTION_TYPES: ['solve-x'],
+      AVOID_NEGATIVE_RESULTS: false,
+    });
+    const [a, b, c] = question.operands;
+    expect(question.question).toBe(`${a}x - ${b} = ${c}`);
+    expect(a * question.numericAnswer - b).toBe(c);
+  });
+
+  test('modulo returns the remainder', () => {
+    jest.spyOn(Math, 'random').mockReturnValueOnce(0.8).mockReturnValue(0.3);
+    const question = generateRandomMathQuestion({
+      OPERATIONS: ['%'],
+      NUMBER_RANGE: { min: 1, max: 10 },
+    });
+    expect(question.question).toBe('9 % 4');
+    expect(question.numericAnswer).toBe(1);
   });
 });
 
-describe("v3 — PEMDAS questions", () => {
-  beforeEach(() => setConfig({ QUESTION_TYPES: ['pemdas'] }));
-
-  test("generates 3-operand expressions", () => {
-    for (let i = 0; i < 20; i++) {
-      const question = generateRandomMathQuestion();
-      expect(question.type).toBe('pemdas');
-      expect(question.operands).toHaveLength(3);
+describe('v3 — Order of operations', () => {
+  test.each([
+    ['+', '*', 'none', '8 + 3 * 2', 14],
+    ['*', '-', 'none', '8 * 3 - 2', 22],
+    ['-', '-', 'none', '8 - 3 - 2', 3],
+    ['*', '*', 'none', '8 * 3 * 2', 48],
+    ['+', '*', 'left', '(8 + 3) * 2', 22],
+    ['*', '-', 'right', '8 * (3 - 2)', 8],
+  ])(
+    'evaluates %s then %s with %s grouping',
+    (first, second, group, question, answer) => {
+      expect(buildExpression(8, first, 3, second, 2, group)).toEqual({
+        question,
+        answer,
+      });
     }
+  );
+
+  test('uses standard precedence when no grouping is given', () => {
+    expect(buildExpression(8, '-', 3, '*', 2)).toEqual({
+      question: '8 - 3 * 2',
+      answer: 2,
+    });
   });
 
-  test("answer is computed respecting operator precedence", () => {
-    for (let i = 0; i < 30; i++) {
-      const question = generateRandomMathQuestion();
-      // eslint-disable-next-line no-eval
-      const evaluated = eval(question.question);
-      expect(question.numericAnswer).toBe(evaluated);
-      expect(validateAnswer(question, question.answer)).toBe(true);
-    }
+  test('stops retrying when every expression is negative', () => {
+    // A draw of 0.5 always gives 7 - 7 - 7.
+    jest.spyOn(Math, 'random').mockReturnValue(0.5);
+    const config = { QUESTION_TYPES: ['pemdas'], MAX_ATTEMPTS: 2 };
+    expect(() => generateRandomMathQuestion(config)).toThrow(
+      /Could not generate/
+    );
+    const question = generateRandomMathQuestion({
+      ...config,
+      AVOID_NEGATIVE_RESULTS: false,
+    });
+    expect(question.numericAnswer).toBe(-7);
   });
 });
 
-describe("v3 — Solve for x", () => {
-  beforeEach(() => setConfig({ QUESTION_TYPES: ['solve-x'] }));
-
-  test("generates linear equations of form ax + b = c", () => {
-    for (let i = 0; i < 20; i++) {
-      const question = generateRandomMathQuestion();
-      expect(question.type).toBe('solve-x');
-      expect(question.question).toMatch(/^\d+x [+\-] \d+ = -?\d+$/);
+describe('v3 — Mixed question types', () => {
+  test('can choose any configured type', () => {
+    const random = jest.spyOn(Math, 'random');
+    const types = ['arithmetic', 'power', 'percentage'];
+    setConfig({ QUESTION_TYPES: types });
+    for (const [index, type] of types.entries()) {
+      random.mockReturnValue(index / types.length);
+      expect(generateRandomMathQuestion().type).toBe(type);
     }
   });
 
-  test("the stated answer satisfies the equation", () => {
-    for (let i = 0; i < 30; i++) {
-      const question = generateRandomMathQuestion();
-      const [a, b, c] = question.operands;
-      const x = question.numericAnswer;
-      const sign = question.question.includes('+') ? 1 : -1;
-      expect(a * x + sign * b).toBe(c);
-      expect(validateAnswer(question, String(x))).toBe(true);
-    }
-  });
-});
-
-describe("v3 — Sequence questions", () => {
-  beforeEach(() => setConfig({ QUESTION_TYPES: ['sequence'] }));
-
-  test("arithmetic sequences continue with constant step", () => {
-    for (let i = 0; i < 30; i++) {
-      const question = generateRandomMathQuestion();
-      if (question.style === 'arithmetic') {
-        const [start, step] = question.operands;
-        expect(question.numericAnswer).toBe(start + 4 * step);
-      }
-    }
-  });
-
-  test("geometric sequences continue with constant ratio", () => {
-    for (let i = 0; i < 30; i++) {
-      const question = generateRandomMathQuestion();
-      if (question.style === 'geometric') {
-        const [start, ratio] = question.operands;
-        expect(question.numericAnswer).toBe(start * Math.pow(ratio, 4));
-      }
-    }
-  });
-
-  test("question shows four terms then a placeholder", () => {
-    const question = generateRandomMathQuestion();
-    expect(question.question).toMatch(/^(\d+, ){4}\?$/);
-  });
-});
-
-describe("v3 — Mixed question types", () => {
-  test("config can enable multiple types together", () => {
-    setConfig({ QUESTION_TYPES: ['arithmetic', 'power', 'percentage'] });
-    const seen = new Set();
-    for (let i = 0; i < 100; i++) {
-      seen.add(generateRandomMathQuestion().type);
-    }
-    expect(seen.size).toBeGreaterThan(1);
-  });
-
-  test("generateMultipleQuestions respects active types", () => {
+  test('generateMultipleQuestions respects active types', () => {
     setConfig({ QUESTION_TYPES: ['power'] });
     const questions = generateMultipleQuestions(10);
     questions.forEach((q) => expect(q.type).toBe('power'));
   });
 
-  test("generateQuestionWithConstraints accepts questionTypes override", () => {
+  test('generateQuestionWithConstraints accepts a questionTypes override', () => {
     const question = generateQuestionWithConstraints({
       questionTypes: ['solve-x'],
     });
@@ -232,43 +195,23 @@ describe("v3 — Mixed question types", () => {
   });
 });
 
-describe("v3 — Modulo operation in arithmetic", () => {
-  test("respects modulo when added to OPERATIONS", () => {
-    setConfig({ OPERATIONS: ['%'] });
-    let foundModulo = false;
-    for (let i = 0; i < 30; i++) {
-      const question = generateRandomMathQuestion();
-      if (question.operation === '%') {
-        foundModulo = true;
-        const [a, b] = question.operands;
-        expect(question.numericAnswer).toBe(a % b);
-      }
-    }
-    expect(foundModulo).toBe(true);
-  });
-});
-
-describe("v3 — Bug fixes", () => {
-  test("generateQuestionWithConstraints does not leak config mutation", () => {
+describe('v3 — Bug fixes', () => {
+  test('generateQuestionWithConstraints does not leak config mutation', () => {
     const before = getConfig();
-    try {
-      generateQuestionWithConstraints({
-        operations: ['+'],
-        numberRange: { min: 1, max: 5 },
-      });
-    } catch {
-      // ignore — we only care about config state
-    }
-    const after = getConfig();
-    expect(after.OPERATIONS).toEqual(before.OPERATIONS);
-    expect(after.NUMBER_RANGE).toEqual(before.NUMBER_RANGE);
+    generateQuestionWithConstraints({
+      operations: ['+'],
+      numberRange: { min: 1, max: 5 },
+    });
+    expect(getConfig()).toEqual(before);
   });
 
-  test("validateAnswerWithFeedback does not crash on null/undefined", () => {
-    const question = { question: '5 + 5', answer: '10', numericAnswer: 10, operation: '+' };
-    expect(() => {
-      const result = validateAnswerWithFeedback(question, null);
-      expect(result.isValid).toBe(false);
-    }).not.toThrow();
+  test.each([null, undefined])('handles missing input %p', (input) => {
+    const question = {
+      question: '5 + 5',
+      answer: '10',
+      numericAnswer: 10,
+      operation: '+',
+    };
+    expect(validateAnswerWithFeedback(question, input).isValid).toBe(false);
   });
 });

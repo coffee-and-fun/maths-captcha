@@ -1,6 +1,8 @@
 # 🧮 @coffeeandfun/maths-captcha
 
-A small Node.js library that generates simple maths questions and checks the answers. Use it as a friendly alternative to image based CAPTCHAs. ✨
+A small Node.js library that generates maths questions and checks answers. It has no runtime dependencies.
+
+Simple arithmetic is easy to automate. For a public form, combine these questions with server-side rate limits and other abuse controls. Keep the expected answer on the server.
 
 Examples of what it can ask:
 
@@ -10,8 +12,6 @@ Examples of what it can ask:
 - `2x + 3 = 11`
 - `2, 4, 6, 8, ?`
 
-It runs in plain JavaScript. There are no servers to call, no images to load, and no fonts to download.
-
 ---
 
 ## 📦 Install
@@ -20,7 +20,7 @@ It runs in plain JavaScript. There are no servers to call, no images to load, an
 npm install @coffeeandfun/maths-captcha
 ```
 
-Requires Node.js 16 or newer.
+Requires Node.js 16 or newer. The package uses ES modules and includes TypeScript declarations.
 
 ---
 
@@ -32,22 +32,23 @@ import {
   validateAnswer,
 } from '@coffeeandfun/maths-captcha';
 
-const question = generateRandomMathQuestion();
-console.log(question.question);
-// "7 + 3"
-
-const isCorrect = validateAnswer(question, '10');
-console.log(isCorrect);
-// true
+// Fix the operands for this example. Omit the options for random arithmetic.
+const question = generateRandomMathQuestion({
+  OPERATIONS: ['+'],
+  NUMBER_RANGE: { min: 5, max: 5 },
+});
+console.log(question.question); // "5 + 5"
+console.log(validateAnswer(question, '10')); // true
+console.log(validateAnswer(question, '11')); // false
 ```
 
-That's the whole loop: generate a question, show it to the user, then check what they typed.
+Show the user only `question.question`. Store the full object until you check their answer.
 
 ---
 
 ## 📝 What you get back
 
-Every question is a plain object with the same shape:
+For example, an arithmetic question looks like this.
 
 ```js
 {
@@ -60,7 +61,7 @@ Every question is a plain object with the same shape:
 }
 ```
 
-Some types add a `style` field (for example, `square`, `cube`, `geometric`).
+Some types add a `style` field (for example, `square`, `cube`, `geometric`). A square root has only one operand. For division, `answer` is rounded directly from the integer operands to the requested precision. For example, `3 / 40` gives `"0.08"` at two places. The `numericAnswer` field holds the JavaScript number for the unrounded quotient, which can have fewer significant digits than `answer`.
 
 ---
 
@@ -68,14 +69,14 @@ Some types add a `style` field (for example, `square`, `cube`, `geometric`).
 
 By default the library only asks basic arithmetic. You can switch on more types when you want harder or more varied questions.
 
-| Type         | Example          | Notes                                |
-| ------------ | ---------------- | ------------------------------------ |
-| `arithmetic` | `7 + 3`          | `+` `-` `*` `/` and `%` (modulo)     |
-| `power`      | `5^2`, `√64`     | Squares, cubes, perfect square roots |
-| `percentage` | `25% of 80`      | Always whole-number answers          |
-| `pemdas`     | `(2 + 3) * 4`    | Order of operations                  |
-| `solve-x`    | `2x + 3 = 11`    | Solve for `x`                        |
-| `sequence`   | `2, 4, 6, 8, ?`  | Arithmetic and geometric patterns    |
+| Type         | Example         | Notes                                |
+| ------------ | --------------- | ------------------------------------ |
+| `arithmetic` | `7 + 3`         | `+` `-` `*` `/` and `%` (modulo)     |
+| `power`      | `5^2`, `√64`    | Squares, cubes, perfect square roots |
+| `percentage` | `25% of 80`     | Always whole-number answers          |
+| `pemdas`     | `(2 + 3) * 4`   | Order of operations                  |
+| `solve-x`    | `2x + 3 = 11`   | Solve for `x`                        |
+| `sequence`   | `2, 4, 6, 8, ?` | Arithmetic and geometric patterns    |
 
 Turn on extra types with `setConfig`:
 
@@ -101,30 +102,43 @@ There are three ways to check an answer. Pick the one that fits how strict you w
 
 ### `validateAnswer(question, userAnswer)`
 
-Strict. Whole numbers must be typed as whole numbers.
+The default check is strict. Integer text must match exactly after trimming whitespace. For a decimal answer, missing places are padded with zeros and halfway values round away from zero. For `0.00`, both `-0.001` and `0.001` round to zero. The original signed-zero rule still accepts `-0` and rejects `-0.00`.
+
+All validators accept the exact JavaScript `numericAnswer` for a generated division, even at zero or very high precision. Text inputs must use plain decimal notation. For example, the number `1e-7` is accepted for `0.0000001` while the text `"1e-7"` is rejected.
 
 ```js
-validateAnswer({ answer: '15' }, '15');    // ✅ true
-validateAnswer({ answer: '15' }, '15.0');  // ❌ false
-validateAnswer({ answer: '15' }, '16');    // ❌ false
+validateAnswer({ answer: '15' }, '15'); // ✅ true
+validateAnswer({ answer: '15' }, '15.0'); // ❌ false
+validateAnswer({ answer: '15' }, '16'); // ❌ false
+validateAnswer({ answer: '1.34' }, '1.335'); // true
+validateAnswer({ answer: '-2.50' }, '-2.5'); // true
 ```
 
 ### `validateAnswerFlexible(question, userAnswer)`
 
-Friendly. Accepts the same number written different ways.
+Flexible checks accept equivalent decimal forms. A positive `TOLERANCE` allows differences strictly below that limit, provided they preserve the displayed decimal places. For example, an expected answer of `0.333333333333` rejects `0.333333333334` even with the default tolerance.
+
+For division with decimal places and positive tolerance, an input that rounds to the displayed answer is sufficient. Changing the global precision later leaves existing questions alone.
+
+Set `TOLERANCE` to `0` to require the exact decimal value of the stored answer or the unrounded division result. Pass high-precision answers as strings to preserve every digit. JavaScript may already have rounded a numeric input before validation.
 
 ```js
 const q = { answer: '4.00', numericAnswer: 4, operation: '/' };
 
-validateAnswerFlexible(q, '4');     // ✅ true
-validateAnswerFlexible(q, '4.0');   // ✅ true
-validateAnswerFlexible(q, '4.00');  // ✅ true
-validateAnswerFlexible(q, '3.99');  // ❌ false
+validateAnswerFlexible(q, '4'); // ✅ true
+validateAnswerFlexible(q, '4.0'); // ✅ true
+validateAnswerFlexible(q, '4.00'); // ✅ true
+validateAnswerFlexible(q, '3.99'); // ❌ false
+
+const third = { answer: '0.33', numericAnswer: 1 / 3, operation: '/' };
+validateAnswerFlexible(third, '0.33'); // true
+validateAnswerFlexible(third, '0.33333'); // true
+validateAnswerFlexible(third, '0.34'); // false
 ```
 
 ### `validateAnswerWithFeedback(question, userAnswer)`
 
-Returns an object that explains the result. Useful when you want to show the user why their answer was wrong.
+Runs the same check as `validateAnswerFlexible` and explains the result. The returned object includes the answer, so keep it on the server.
 
 ```js
 validateAnswerWithFeedback(question, 'abc');
@@ -138,7 +152,7 @@ validateAnswerWithFeedback(question, 'abc');
 
 ### Batch checks
 
-If you have many answers to check at once:
+Use `validateAnswers` to run the strict check on each pair. The results include the expected answers.
 
 ```js
 validateAnswers([
@@ -155,12 +169,10 @@ validateAnswers([
 
 ## ⚙️ Configuration
 
+Pass settings to a generator for one call. Use `setConfig` for shared defaults across the process. Both copy the supplied range and lists, and `getConfig()` returns an independent copy. `DEFAULT_CONFIG` is read-only.
+
 ```js
-import {
-  setConfig,
-  getConfig,
-  resetConfig,
-} from '@coffeeandfun/maths-captcha';
+import { setConfig, getConfig, resetConfig } from '@coffeeandfun/maths-captcha';
 
 setConfig({
   DIVISION_PRECISION: 3,
@@ -171,7 +183,7 @@ setConfig({
   AVOID_DIVISION_BY_ZERO: true,
 });
 
-getConfig();   // Read the current settings
+getConfig(); // Read the current settings
 resetConfig(); // Restore the defaults
 ```
 
@@ -187,6 +199,23 @@ resetConfig(); // Restore the defaults
 | `AVOID_DIVISION_BY_ZERO` | `true`                 |
 | `MAX_ATTEMPTS`           | `10`                   |
 | `TOLERANCE`              | `1e-10`                |
+
+### Accepted settings
+
+- `NUMBER_RANGE` uses inclusive safe integer bounds with `min <= max`. It and `OPERATIONS` apply to arithmetic questions. Other built-in types choose their own operands. Integer results outside JavaScript’s safe range are discarded.
+- `OPERATIONS` must contain at least one of `+`, `-`, `*`, `/` or `%`. Every entry must be supported. `QUESTION_TYPES` must contain at least one name. Names are resolved when generating a question.
+- `DIVISION_PRECISION` is an integer from 0 through 100. You can also pass it directly, as in `generateRandomMathQuestion(3)`.
+- `AVOID_DIVISION_BY_ZERO` skips zero when choosing a divisor. If disabled, a zero draw uses up an attempt. Division and modulo never produce an invalid answer.
+- `MAX_ATTEMPTS` is a positive integer. `TOLERANCE` is a finite nonnegative number. The two `AVOID_` settings are booleans.
+
+Unknown keys throw before changing the active configuration. Use uppercase keys with `setConfig`, `generateRandomMathQuestion` and `generateMultipleQuestions`. Use camelCase with `generateQuestionWithConstraints`.
+
+| Configuration key    | Constraint key  |
+| -------------------- | --------------- |
+| `OPERATIONS`         | `operations`    |
+| `NUMBER_RANGE`       | `numberRange`   |
+| `DIVISION_PRECISION` | `precision`     |
+| `QUESTION_TYPES`     | `questionTypes` |
 
 ### Difficulty examples
 
@@ -213,6 +242,8 @@ setConfig({
 
 ## 📚 Generating in bulk
 
+The count defaults to one and must be a nonnegative integer. You can pass the same options as for a single question in the second argument.
+
 ```js
 import { generateMultipleQuestions } from '@coffeeandfun/maths-captcha';
 
@@ -233,13 +264,28 @@ const easy = generateQuestionWithConstraints({
 });
 ```
 
-If the library cannot produce a question that fits, it throws. Wrap the call in a `try` block if you want to handle that.
+The optional `minResult` and `maxResult` bounds include both endpoints and apply to the unrounded `numericAnswer`. You can also pass `precision` and `questionTypes`.
+
+Addition and subtraction choose a reachable result and work back to suitable operands. With the default range, asking for a sum of exactly `2` always gives `1 + 1`.
+
+If random selection misses, built-in arithmetic gets a second pass. It constructs a valid remainder directly and checks possible second operands for products and quotients. For ranges wider than 100,000 integers, it limits the search to the ends of the range and, when applicable, values near zero. A rare product or quotient in a wider range can still be missed.
+
+Other question types use up to `Math.max(MAX_ATTEMPTS, 100)` random attempts. Generation throws if it cannot find a matching question. Catch the error if you want to offer a different challenge.
 
 ---
 
 ## 🔌 Adding your own question type
 
-You can plug in your own generator. It just needs to return a question object in the standard shape.
+A generator receives a fresh copy of the settings on every attempt. Changes to that copy stay local to the attempt. Registering a built-in name overrides it until you unregister that name. `resetConfig()` leaves the registry alone.
+
+The library checks each custom result before returning it. Invalid results throw a `TypeError` naming the custom type and the problem.
+
+- Use nonempty strings for `question`, `operation` and the optional `style`. Set `type` to the registered name.
+- Provide an `operands` array of finite numbers. Use `[]` for a question without operands.
+- Supply a plain decimal string for `answer` and a matching finite number for `numericAnswer`. Write zero without a minus sign.
+- For `/`, include the dividend and nonzero divisor in `operands`. Store the unrounded quotient in `numericAnswer` and its rounded representation in `answer`.
+
+Validators also reject contradictory answer fields in questions passed directly to them.
 
 ```js
 import {
@@ -266,10 +312,14 @@ generateRandomMathQuestion();
 // { question: 'Double 7', answer: '14', ... }
 ```
 
-To remove it later:
+To stop using the custom type, select the default settings before removing it.
 
 ```js
-import { unregisterQuestionType } from '@coffeeandfun/maths-captcha';
+import {
+  resetConfig,
+  unregisterQuestionType,
+} from '@coffeeandfun/maths-captcha';
+resetConfig();
 unregisterQuestionType('double');
 ```
 
@@ -278,14 +328,14 @@ To see every type that is currently available:
 ```js
 import { listQuestionTypes } from '@coffeeandfun/maths-captcha';
 listQuestionTypes();
-// ['arithmetic', 'power', 'percentage', 'pemdas', 'solve-x', 'sequence', 'double']
+// ['arithmetic', 'power', 'percentage', 'pemdas', 'solve-x', 'sequence']
 ```
 
 ---
 
 ## 🌐 Using it with Express
 
-Generate the question on the server and store it in the session. Validate the answer on the server too. Never trust the client to check itself.
+This example uses one challenge per session and discards it after an attempt or five minutes. Set `SESSION_SECRET` in your environment. For production, configure a persistent session store and rate limits. Apply the check in the route that performs the protected action.
 
 ```js
 import express from 'express';
@@ -297,20 +347,29 @@ import {
 
 const app = express();
 app.use(express.json());
-app.use(session({
-  secret: 'change-me',
-  resave: false,
-  saveUninitialized: true,
-}));
+app.use(
+  session({
+    secret: process.env.SESSION_SECRET,
+    resave: false,
+    saveUninitialized: false,
+  })
+);
 
 app.get('/captcha', (req, res) => {
   const question = generateRandomMathQuestion();
-  req.session.captcha = question;
+  req.session.captcha = { question, expiresAt: Date.now() + 5 * 60_000 };
+  res.set('Cache-Control', 'no-store');
   res.json({ question: question.question });
 });
 
 app.post('/verify', (req, res) => {
-  const correct = validateAnswer(req.session.captcha, req.body.answer);
+  const challenge = req.session.captcha;
+  delete req.session.captcha;
+  if (!challenge || Date.now() >= challenge.expiresAt) {
+    return res.status(400).json({ correct: false });
+  }
+
+  const correct = validateAnswer(challenge.question, req.body?.answer);
   res.json({ correct });
 });
 ```
@@ -321,60 +380,64 @@ app.post('/verify', (req, res) => {
 
 ### Generators
 
-| Function                                              | What it does                                      |
-| ----------------------------------------------------- | ------------------------------------------------- |
-| `generateRandomMathQuestion(precisionOrConfig?)`      | Returns one question.                             |
-| `generateMultipleQuestions(count, precisionOrConfig?)`| Returns an array of questions.                    |
-| `generateQuestionWithConstraints(constraints)`        | Returns a question that fits the given limits.    |
-| `registerQuestionType(name, generator)`               | Adds your own question type.                      |
-| `unregisterQuestionType(name)`                        | Removes a custom question type.                   |
-| `listQuestionTypes()`                                 | Lists every available type.                       |
+| Function                                               | What it does                                   |
+| ------------------------------------------------------ | ---------------------------------------------- |
+| `generateRandomMathQuestion(precisionOrConfig?)`       | Returns one question.                          |
+| `generateMultipleQuestions(count, precisionOrConfig?)` | Returns an array of questions.                 |
+| `generateQuestionWithConstraints(constraints)`         | Returns a question that fits the given limits. |
+| `registerQuestionType(name, generator)`                | Adds your own question type.                   |
+| `unregisterQuestionType(name)`                         | Removes a custom question type.                |
+| `listQuestionTypes()`                                  | Lists every available type.                    |
 
 ### Validators
 
-| Function                                  | What it does                                     |
-| ----------------------------------------- | ------------------------------------------------ |
-| `validateAnswer(question, answer)`        | Strict check. Returns `true` or `false`.         |
-| `validateAnswerStrict(question, answer)`  | The same as `validateAnswer`. Kept for clarity.  |
-| `validateAnswerFlexible(question, answer)`| Accepts equivalent decimal forms.                |
-| `validateAnswerWithFeedback(question, a)` | Returns an object explaining the result.         |
-| `validateAnswers(pairs)`                  | Checks many `{ question, answer }` pairs at once.|
-| `checkIfSolvedCorrectly(question, answer)`| Alias for `validateAnswer`.                      |
+| Function                                   | What it does                                      |
+| ------------------------------------------ | ------------------------------------------------- |
+| `validateAnswer(question, answer)`         | Strict check. Returns `true` or `false`.          |
+| `validateAnswerStrict(question, answer)`   | The same as `validateAnswer`. Kept for clarity.   |
+| `validateAnswerFlexible(question, answer)` | Accepts equivalent decimal forms.                 |
+| `validateAnswerWithFeedback(question, a)`  | Returns an object explaining the result.          |
+| `validateAnswers(pairs)`                   | Checks many `{ question, answer }` pairs at once. |
+| `checkIfSolvedCorrectly(question, answer)` | Alias for `validateAnswer`.                       |
 
 ### Configuration
 
-| Function          | What it does                                |
-| ----------------- | ------------------------------------------- |
-| `getConfig()`     | Returns a copy of the current settings.     |
-| `setConfig(obj)`  | Merges `obj` into the active settings.      |
-| `resetConfig()`   | Restores the default settings.              |
+| Function         | What it does                            |
+| ---------------- | --------------------------------------- |
+| `getConfig()`    | Returns a copy of the current settings. |
+| `setConfig(obj)` | Merges `obj` into the active settings.  |
+| `resetConfig()`  | Restores the default settings.          |
 
 ### Helpers
 
-| Function                          | What it does                                                           |
-| --------------------------------- | ---------------------------------------------------------------------- |
-| `getQuestionStats(question)`      | Returns `{ operands, result, operation, difficulty, hasDecimals }`.    |
-| `calculateDifficulty(question)`   | Returns a difficulty score from 1 to 10.                               |
-| `normalizeNumericString(value)`   | Trims trailing zeros from a numeric string. For example, `5.00` → `5`. |
+| Function                        | What it does                                                           |
+| ------------------------------- | ---------------------------------------------------------------------- |
+| `getQuestionStats(question)`    | Returns `{ operands, result, operation, difficulty, hasDecimals }`.    |
+| `calculateDifficulty(question)` | Returns a difficulty score from 1 to 10.                               |
+| `normalizeNumericString(value)` | Trims trailing zeros from a numeric string. For example, `5.00` → `5`. |
 
 ---
 
 ## 🧪 Testing
 
 ```bash
-npm test       # Run every test
-npm run v1     # Run only the version 1 tests
-npm run v2     # Run only the version 2 tests
-npm run v3     # Run only the version 3 tests
+npm ci                  # Install locked development tools
+npm run check           # Check formatting, declarations and coverage
+npm test                # Run the JavaScript tests
+npm run test:types      # Compile the TypeScript usage examples
+npm run test:coverage   # Run Jest with coverage
+npm run v1              # Run only the version 1 tests
+npm run v2              # Run only the version 2 tests
+npm run v3              # Run only the version 3 tests
 ```
 
-The library ships with 87 tests covering question generation, every validator, edge cases, and the new question types.
+The versioned suites cover earlier releases. The division suite checks all 10,000 operand pairs in the default range against an independent rounding calculation. The generation, validation and stats suites cover the current API and regression cases. CI runs `npm run check` on every Node.js version in its matrix.
 
 ---
 
 ## ⬆️ Upgrading from version 2
 
-Version 3 is a clean rewrite split into small modules. The public API is the same, so existing code keeps working without changes. The new features (extra question types, custom generators, `resetConfig`) are opt in.
+Version 3 adds extra question types, custom generators and `resetConfig`. When upgrading, check option names and custom question fields. Misspelled keys and incomplete or inconsistent custom questions now raise errors.
 
 If you only ever called `generateRandomMathQuestion` and `validateAnswer`, you do not need to change anything.
 

@@ -27,12 +27,12 @@ export interface MathQuestion {
 }
 
 export interface QuestionConstraints {
-  operations?: string[];
+  operations?: readonly string[];
   numberRange?: NumberRange;
   maxResult?: number;
   minResult?: number;
   precision?: number;
-  questionTypes?: string[];
+  questionTypes?: readonly string[];
 }
 
 export interface ValidationFeedback {
@@ -51,7 +51,7 @@ export interface BatchValidationResult {
 }
 
 export interface QuestionStats {
-  operands: { num1: number; num2: number };
+  operands: { num1: number | undefined; num2: number | undefined };
   result: number;
   operation: string;
   difficulty: number;
@@ -61,62 +61,68 @@ export interface QuestionStats {
 export type QuestionGenerator = (config: MathCaptchaConfig) => MathQuestion;
 
 // Configuration
-export const DEFAULT_CONFIG: MathCaptchaConfig;
+export const DEFAULT_CONFIG: {
+  readonly [Key in keyof MathCaptchaConfig]: Readonly<MathCaptchaConfig[Key]>;
+};
+export type ConfigOptions = Partial<typeof DEFAULT_CONFIG>;
 export function getConfig(): MathCaptchaConfig;
-export function setConfig(updates: Partial<MathCaptchaConfig>): void;
+export function setConfig(updates: ConfigOptions): void;
 export function resetConfig(): void;
 
 // Generators
 export function generateRandomMathQuestion(
-  precisionOrConfig?: number | Partial<MathCaptchaConfig>,
+  precisionOrConfig?: number | ConfigOptions
 ): MathQuestion;
 
 export function generateMultipleQuestions(
   count?: number,
-  precisionOrConfig?: number | Partial<MathCaptchaConfig>,
+  precisionOrConfig?: number | ConfigOptions
 ): MathQuestion[];
 
 export function generateQuestionWithConstraints(
-  constraints?: QuestionConstraints,
+  constraints?: QuestionConstraints
 ): MathQuestion;
 
 export function registerQuestionType(
   name: string,
-  generator: QuestionGenerator,
+  generator: QuestionGenerator
 ): void;
 
 export function unregisterQuestionType(name: string): void;
 export function listQuestionTypes(): string[];
 
-// Validators
+// Validators only need the answer. A generated question also provides the
+// unrounded numeric result and operation for flexible comparisons.
+export type AnswerQuestion = Pick<MathQuestion, 'answer'> &
+  Partial<MathQuestion>;
+export type UserAnswer = string | number | null | undefined;
+
 export function validateAnswer(
-  question: Pick<MathQuestion, 'answer'> & Partial<MathQuestion>,
-  userAnswer: string | number | null | undefined,
+  question: AnswerQuestion | { answer: number },
+  userAnswer: UserAnswer
 ): boolean;
 
-export function validateAnswerStrict(
-  question: Pick<MathQuestion, 'answer'> & Partial<MathQuestion>,
-  userAnswer: string | number | null | undefined,
-): boolean;
+export {
+  validateAnswer as validateAnswerStrict,
+  validateAnswer as checkIfSolvedCorrectly,
+};
 
 export function validateAnswerFlexible(
-  question: MathQuestion,
-  userAnswer: string | number | null | undefined,
+  question: AnswerQuestion,
+  userAnswer: UserAnswer
 ): boolean;
 
 export function validateAnswerWithFeedback(
-  question: MathQuestion,
-  userAnswer: string | number | null | undefined,
+  question: AnswerQuestion,
+  userAnswer: UserAnswer
 ): ValidationFeedback;
 
 export function validateAnswers(
-  pairs: Array<{ question: MathQuestion; answer: string | number }>,
+  pairs: ReadonlyArray<{
+    question: AnswerQuestion & { question: string };
+    answer: UserAnswer;
+  }>
 ): BatchValidationResult[];
-
-export function checkIfSolvedCorrectly(
-  question: Pick<MathQuestion, 'answer'> & Partial<MathQuestion>,
-  userAnswer: string | number | null | undefined,
-): boolean;
 
 // Stats
 export function getQuestionStats(question: MathQuestion): QuestionStats;

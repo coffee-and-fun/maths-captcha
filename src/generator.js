@@ -1,29 +1,33 @@
-import { snapshotConfig } from './config.js';
+import { checkConstraints, cloneConfig, snapshotConfig } from './config.js';
+import { checkCustomQuestion } from './question.js';
 import { randomChoice } from './random.js';
-import { generateArithmetic } from './question-types/arithmetic.js';
+import {
+  findArithmeticQuestion,
+  generateArithmetic,
+} from './question-types/arithmetic.js';
 import { generatePower } from './question-types/power.js';
 import { generatePercentage } from './question-types/percentage.js';
 import { generatePemdas } from './question-types/pemdas.js';
 import { generateSolveForX } from './question-types/solve-x.js';
 import { generateSequence } from './question-types/sequence.js';
 
-const BUILTIN_GENERATORS = {
-  arithmetic: generateArithmetic,
-  power: generatePower,
-  percentage: generatePercentage,
-  pemdas: generatePemdas,
-  'solve-x': generateSolveForX,
-  sequence: generateSequence,
-};
+const builtins = new Map([
+  ['arithmetic', generateArithmetic],
+  ['power', generatePower],
+  ['percentage', generatePercentage],
+  ['pemdas', generatePemdas],
+  ['solve-x', generateSolveForX],
+  ['sequence', generateSequence],
+]);
 
 const customGenerators = new Map();
 
 export function registerQuestionType(name, generator) {
-  if (typeof name !== 'string' || !name) {
-    throw new Error('Question type name must be a non-empty string');
+  if (typeof name !== 'string' || !name.trim()) {
+    throw new TypeError('Question type name must be a non-empty string');
   }
   if (typeof generator !== 'function') {
-    throw new Error('Question type generator must be a function');
+    throw new TypeError('Question type generator must be a function');
   }
   customGenerators.set(name, generator);
 }
@@ -33,29 +37,31 @@ export function unregisterQuestionType(name) {
 }
 
 export function listQuestionTypes() {
-  return [
-    ...Object.keys(BUILTIN_GENERATORS),
-    ...customGenerators.keys(),
-  ];
+  return [...new Set([...builtins.keys(), ...customGenerators.keys()])];
+}
+
+function generationConfig(precisionOrConfig) {
+  const overrides =
+    typeof precisionOrConfig === 'number'
+      ? { DIVISION_PRECISION: precisionOrConfig }
+      : precisionOrConfig;
+  return snapshotConfig(overrides);
 }
 
 export function generateRandomMathQuestion(precisionOrConfig) {
-  const overrides = normalizeOverrides(precisionOrConfig);
-  const config = snapshotConfig(overrides);
-  const type = randomChoice(config.QUESTION_TYPES);
-  const generator = resolveGenerator(type);
-  return generator(config);
+  return generate(generationConfig(precisionOrConfig));
 }
 
 export function generateMultipleQuestions(count = 1, precisionOrConfig) {
-  const questions = [];
-  for (let i = 0; i < count; i++) {
-    questions.push(generateRandomMathQuestion(precisionOrConfig));
+  if (!Number.isSafeInteger(count) || count < 0) {
+    throw new RangeError('count must be a nonnegative integer');
   }
-  return questions;
+  const config = generationConfig(precisionOrConfig);
+  return Array.from({ length: count }, () => generate(config));
 }
 
 export function generateQuestionWithConstraints(constraints = {}) {
+  checkConstraints(constraints);
   const {
     operations,
     numberRange,
@@ -65,46 +71,64 @@ export function generateQuestionWithConstraints(constraints = {}) {
     questionTypes,
   } = constraints;
 
+  if (
+    typeof minResult !== 'number' ||
+    typeof maxResult !== 'number' ||
+    !(minResult <= maxResult)
+  ) {
+    throw new RangeError('Expected numeric bounds with minResult <= maxResult');
+  }
+
   const overrides = {};
-  if (operations) overrides.OPERATIONS = operations;
-  if (numberRange) overrides.NUMBER_RANGE = numberRange;
+  if (operations !== undefined) overrides.OPERATIONS = operations;
+  if (numberRange !== undefined) overrides.NUMBER_RANGE = numberRange;
   if (precision !== undefined) overrides.DIVISION_PRECISION = precision;
-  if (questionTypes) overrides.QUESTION_TYPES = questionTypes;
+  if (questionTypes !== undefined) overrides.QUESTION_TYPES = questionTypes;
 
   const config = snapshotConfig(overrides);
-  const constraintAttempts = Math.max(config.MAX_ATTEMPTS, 100);
+  return generate(config, { min: minResult, max: maxResult });
+}
 
-  for (let attempt = 0; attempt < constraintAttempts; attempt++) {
-    const type = randomChoice(config.QUESTION_TYPES);
-    const generator = resolveGenerator(type);
-    const question = generator(config);
-    const result = question.numericAnswer;
-
-    if (result >= minResult && result <= maxResult) {
+function generate(config, bounds) {
+  const attempts = bounds
+    ? Math.max(config.MAX_ATTEMPTS, 100)
+    : config.MAX_ATTEMPTS;
+  const generators = config.QUESTION_TYPES.map(resolveGenerator);
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const generator = randomChoice(generators);
+    const question = generator(config, bounds);
+    // A built-in returns null when its operands violate the settings.
+    if (question === null) continue;
+    if (
+      !bounds ||
+      (question.numericAnswer >= bounds.min &&
+        question.numericAnswer <= bounds.max)
+    ) {
       return question;
     }
   }
-
+  // Only search for built-in arithmetic if it was actually enabled.
+  if (bounds && generators.includes(generateArithmetic)) {
+    const question = findArithmeticQuestion(config, bounds);
+    if (question) return question;
+  }
   throw new Error('Could not generate question within constraints');
 }
 
 function resolveGenerator(type) {
-  const generator = customGenerators.get(type) ?? BUILTIN_GENERATORS[type];
+  const custom = customGenerators.get(type);
+  // Every custom draw gets a fresh copy, including retries within one call.
+  if (custom) {
+    return (config) => {
+      const question = custom(cloneConfig(config));
+      checkCustomQuestion(type, question);
+      return question;
+    };
+  }
+
+  const generator = builtins.get(type);
   if (!generator) {
     throw new Error(`Unknown question type: ${type}`);
   }
   return generator;
-}
-
-function normalizeOverrides(precisionOrConfig) {
-  if (precisionOrConfig === undefined || precisionOrConfig === null) {
-    return {};
-  }
-  if (typeof precisionOrConfig === 'number') {
-    return { DIVISION_PRECISION: precisionOrConfig };
-  }
-  if (typeof precisionOrConfig === 'object') {
-    return precisionOrConfig;
-  }
-  return {};
 }
