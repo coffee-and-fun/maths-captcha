@@ -5,6 +5,24 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.0.0](https://github.com/coffee-and-fun/maths-captcha/compare/v3.1.6...v4.0.0) (2026-12-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* Use setConfig or per-call options instead of mutating DEFAULT_CONFIG. Invalid settings, counts and custom questions now throw. Custom question types must match their registered names. Validators reject contradictory answers. TypeScript callers must handle missing operands in question statistics.
+
+### Bug Fixes
+
+* **deps:** update cross-spawn to 7.1.2 in the Jest dependency tree ([a3ba77f](https://github.com/coffee-and-fun/maths-captcha/commit/a3ba77f82713eab9d18ccf2255ffa17b0b62fb4e))
+* find arithmetic questions that satisfy narrow result bounds more reliably ([2bb98f9](https://github.com/coffee-and-fun/maths-captcha/commit/2bb98f9b67790c21a23c36f6970594aca4cda1b1))
+* round division directly from integer operands and validate answers at the displayed precision ([2bb98f9](https://github.com/coffee-and-fun/maths-captcha/commit/2bb98f9b67790c21a23c36f6970594aca4cda1b1))
+
+
+### Documentation
+
+* explain how to migrate from 3.x to 4.0 ([2bb98f9](https://github.com/coffee-and-fun/maths-captcha/commit/2bb98f9b67790c21a23c36f6970594aca4cda1b1))
+
 ## [3.1.6](https://github.com/coffee-and-fun/maths-captcha/compare/v3.1.5...v3.1.6) (2026-04-20)
 
 
