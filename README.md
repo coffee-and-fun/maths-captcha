@@ -435,11 +435,16 @@ The versioned suites cover earlier releases. The division suite checks all 10,00
 
 ---
 
-## ⬆️ Upgrading from version 2
+## ⬆️ Upgrading to version 4
 
-Version 3 adds extra question types, custom generators and `resetConfig`. When upgrading, check option names and custom question fields. Misspelled keys and incomplete or inconsistent custom questions now raise errors.
+The basic `generateRandomMathQuestion()` and `validateAnswer(question, answer)` calls keep the same signatures. If you customize questions or settings, check these changes before upgrading from 3.x.
 
-If you only ever called `generateRandomMathQuestion` and `validateAnswer`, you do not need to change anything.
+- `DEFAULT_CONFIG` and its nested values are read-only. Use `setConfig({ DIVISION_PRECISION: 3 })` to change shared settings or pass options to one generator call.
+- Unknown keys and invalid settings now throw. Use uppercase keys such as `OPERATIONS` for configuration and camelCase keys such as `operations` for `generateQuestionWithConstraints`. Pass a nonnegative safe integer to `generateMultipleQuestions`.
+- Custom generators must return a complete question whose `type` matches the registered name. Validators reject conflicting `answer` and `numericAnswer` values. For division, keep the unrounded quotient in `numericAnswer` and the rounded text in `answer`.
+- In TypeScript, check for `undefined` before using `getQuestionStats(question).operands.num1` or `num2`. A question can have fewer than two operands.
+
+If you are upgrading from version 2, version 3 also introduced more question types, custom generators and `resetConfig()`.
 
 ---
 
